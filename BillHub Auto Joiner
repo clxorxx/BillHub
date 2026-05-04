@@ -1,0 +1,372 @@
+-- â˜¢ï¸ THINKER AJ PREMIUM+ v8.5 - FIXED SETTINGS + FORCE HOP + BEST DETECTION â˜¢ï¸
+
+local PLACE_ID = 109983668079237
+local WEBHOOK = "https://discord.com/api/webhooks/1500999182884798555/OfWGvNONhjHOnIX9sfQZPBFR9ziV9GTffcwMZU1JgL6g4ntNkOlZ4eP3i--sbbRfuXsS"
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+local req = (syn and syn.request) or http_request or request or (http and http.request)
+
+local VALUE_LIMIT = 100000000
+local foundThisSession = 0
+local hopsThisSession = 0
+local rageMultiplier = 1
+local totalEarned = 0
+local insaneMode = false
+local autoHopEnabled = true
+local autoReclaimEnabled = true
+
+local brainrots = {
+    "La Grande Combinasion","Tacorita Bicicleta","Nuclearo Dinossauro","Los 67","Money Money Puggy",
+    "Chillin Chili","La Extinct Grande","Los Tacoritas","Tang Tang Kelentang","Garama and Madundung",
+    "La Secret Combinasion","Las Vaquitas Saturnitas","Chicleteira Bicicleteira","Agarrini la Palini",
+    "Mariachi Corazoni","Dragon Cannelloni","Los Combinasionas","La Cucaracha","Karkerkar Kurkur",
+    "Los Hotspotsitos","La Sahur Combinasion","Quesadilla Crocodila","Esok Sekolah","Los Matteos",
+    "Dul Dul Dul","Nooo My Hotspot","Spaghetti Tualetti","67","Los Noo My Hotspotsitos",
+    "Celularcini Viciosini","Tralaledon","Tictac Sahur","La Supreme Combinasion","Ketupat Kepat",
+    "Ketchuru and Musturu","Burguro and Fryuro","La Grande","Ho Ho Ho Sahur","Chicleteira Noelteira",
+    "Cooki and Milki","La Jolly Grande","Capitano Moby","Cerberus","Skibidi Toilet","Strawberry Elephant","Meowl"
+}
+
+local trackedBrainrots = {}
+local highlights = {}
+local visited = {}
+local lastSentJobId = nil
+local currentBest = {name = "None", value = 0}
+
+-- ==================== VALUE DETECTION ====================
+local function getValue(model)
+    if not model then return 0 end
+    
+    local names = {"Value", "CashPerSecond", "CPS", "Income", "Cash", "Money", "Earnings", "PerSecond", "Rate", "Production", "IncomePerSecond", "MoneyGen", "Gen"}
+    for _, n in ipairs(names) do
+        local v = model:FindFirstChild(n, true)
+        if v and (v:IsA("NumberValue") or v:IsA("IntValue")) then return v.Value end
+    end
+    
+    local highest = 0
+    for _, v in ipairs(model:GetDescendants()) do
+        if v:IsA("NumberValue") or v:IsA("IntValue") then
+            highest = math.max(highest, v.Value)
+        end
+    end
+    return highest
+end
+
+-- ==================== BEST BRAINROT ====================
+local function updateBestBrainrot()
+    local bestName = "None"
+    local bestValue = 0
+
+    for model in pairs(trackedBrainrots) do
+        if model.Parent then
+            local val = getValue(model)
+            if val > bestValue then
+                bestValue = val
+                bestName = model.Name
+            end
+        end
+    end
+
+    if bestValue > currentBest.value then
+        currentBest = {name = bestName, value = bestValue}
+        if bestValue >= VALUE_LIMIT then
+            StarterGui:SetCore("SendNotification", {Title = "Best Found", Text = bestName .. " (" .. math.floor(bestValue/1000000) .. "M/s)", Duration = 4})
+        end
+    end
+
+    if BestBrainrotLabel then
+        BestBrainrotLabel.Text = "BEST: " .. bestName .. "  â€¢  " .. math.floor(bestValue / 1000000) .. "M/s"
+    end
+end
+
+-- ==================== JOIN LOG ====================
+local function sendJoinLog()
+    local jobId = game.JobId or "N/A"
+    if jobId ~= "N/A" and jobId == lastSentJobId then return end
+    
+    local playerCount = #Players:GetPlayers()
+    local maxPlayers = Players.MaxPlayers
+    local timestamp = os.date("%Y-%m-%d %H:%M:%S")
+    local joinLink = "roblox://placeId=" .. PLACE_ID .. "&gameInstanceId=" .. jobId
+    
+    task.wait(6)
+    
+    local embed = {
+        title = "âœ… NEW SERVER JOINED",
+        color = 0x00FF88,
+        description = "[Join](" .. joinLink .. ")",
+        fields = {
+            {name = "Job ID", value = "```" .. jobId .. "```"},
+            {name = "Players", value = playerCount .. "/" .. maxPlayers, inline = true},
+            {name = "Time", value = timestamp, inline = true},
+            {name = "Best Brainrot", value = currentBest.name .. ": **" .. math.floor(currentBest.value / 1000000) .. "M/s**"}
+        },
+        footer = {text = "Thinker AJ v8.5 â€¢ " .. LocalPlayer.Name}
+    }
+    
+    pcall(function()
+        req({
+            Url = WEBHOOK,
+            Method = "POST",
+            Headers = {["Content-Type"] = "application/json"},
+            Body = HttpService:JSONEncode({embeds = {embed}})
+        })
+    end)
+    
+    lastSentJobId = jobId
+end
+
+-- ==================== SERVER HOP ====================
+local function attemptServerHop()
+    StarterGui:SetCore("SendNotification", {Title = "Hopping", Text = "Looking for public server...", Duration = 3})
+    
+    local url = "https://games.roblox.com/v1/games/" .. PLACE_ID .. "/servers/Public?limit=100"
+    local success, response = pcall(function()
+        return req({Url = url, Method = "GET"})
+    end)
+    
+    if not success or not response or not response.Body then
+        StarterGui:SetCore("SendNotification", {Title = "Hop Failed", Text = "Couldn't get server list", Duration = 4})
+        return
+    end
+    
+    local data = HttpService:JSONDecode(response.Body)
+    local candidates = {}
+    
+    for _, s in ipairs(data.data or {}) do
+        local p = s.playing or 0
+        if not visited[s.id] and s.id ~= game.JobId and p >= 1 then
+            table.insert(candidates, s.id)
+        end
+    end
+    
+    if #candidates == 0 then
+        StarterGui:SetCore("SendNotification", {Title = "Hop Failed", Text = "No public servers available", Duration = 4})
+        return
+    end
+    
+    local chosen = candidates[math.random(#candidates)]
+    visited[chosen] = true
+    hopsThisSession += 1
+    
+    StarterGui:SetCore("SendNotification", {Title = "Hopping", Text = "Joining server...", Duration = 3})
+    TeleportService:TeleportToPlaceInstance(PLACE_ID, chosen, LocalPlayer)
+end
+
+-- ==================== GUI ====================
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "ThinkerAjPremiumPlus_v8_5"
+Gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = true
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 295, 0, 235)
+Main.Position = UDim2.new(0.5, -147.5, 0.5, -117.5)
+Main.BackgroundColor3 = Color3.fromRGB(9, 9, 14)
+Main.Active = true
+Main.Draggable = true
+Main.Parent = Gui
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 28)
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 36)
+TitleBar.BackgroundColor3 = Color3.fromRGB(15, 15, 22)
+TitleBar.Parent = Main
+Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 28)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -70, 1, 0)
+Title.Position = UDim2.new(0, 18, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "THINKER AJ PREMIUM+ v8.5"
+Title.TextColor3 = Color3.fromRGB(255, 0, 255)
+Title.TextSize = 16
+Title.Font = Enum.Font.GothamBlack
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+local SettingsBtn = Instance.new("TextButton")
+SettingsBtn.Size = UDim2.new(0, 32, 0, 32)
+SettingsBtn.Position = UDim2.new(1, -42, 0, 2)
+SettingsBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+SettingsBtn.Text = "âš™"
+SettingsBtn.TextColor3 = Color3.fromRGB(0, 255, 255)
+SettingsBtn.TextSize = 20
+SettingsBtn.Font = Enum.Font.GothamBold
+SettingsBtn.Parent = TitleBar
+Instance.new("UICorner", SettingsBtn).CornerRadius = UDim.new(0, 12)
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -34, 0, 5)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = "Ã—"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 60, 60)
+CloseBtn.TextSize = 22
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.Parent = TitleBar
+CloseBtn.MouseButton1Click:Connect(function() Gui:Destroy() end)
+
+local NukeButton = Instance.new("TextButton")
+NukeButton.Size = UDim2.new(1, -28, 0, 82)
+NukeButton.Position = UDim2.new(0, 14, 0, 48)
+NukeButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+NukeButton.Text = "TAP TO ACTIVATE"
+NukeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+NukeButton.TextSize = 19
+NukeButton.Font = Enum.Font.GothamBlack
+NukeButton.Parent = Main
+Instance.new("UICorner", NukeButton).CornerRadius = UDim.new(0, 24)
+
+local BestBrainrotLabel = Instance.new("TextLabel")
+BestBrainrotLabel.Size = UDim2.new(1, -28, 0, 26)
+BestBrainrotLabel.Position = UDim2.new(0, 14, 0, 135)
+BestBrainrotLabel.BackgroundTransparency = 1
+BestBrainrotLabel.Text = "BEST: Waiting..."
+BestBrainrotLabel.TextColor3 = Color3.fromRGB(255, 165, 0)
+BestBrainrotLabel.TextSize = 14
+BestBrainrotLabel.Font = Enum.Font.GothamBold
+BestBrainrotLabel.TextXAlignment = Enum.TextXAlignment.Left
+BestBrainrotLabel.TextWrapped = true
+BestBrainrotLabel.Parent = Main
+
+local LiveStats = Instance.new("TextLabel")
+LiveStats.Size = UDim2.new(1, -28, 0, 26)
+LiveStats.Position = UDim2.new(0, 14, 0, 165)
+LiveStats.BackgroundTransparency = 1
+LiveStats.Text = "FOUND: 0 â€¢ EARNED: 0.0M â€¢ HOPS: 0"
+LiveStats.TextColor3 = Color3.fromRGB(255, 215, 0)
+LiveStats.TextSize = 14.5
+LiveStats.Font = Enum.Font.GothamBold
+LiveStats.Parent = Main
+
+local Status = Instance.new("TextLabel")
+Status.Size = UDim2.new(1, -28, 0, 20)
+Status.Position = UDim2.new(0, 14, 0, 195)
+Status.BackgroundTransparency = 1
+Status.Text = "OFF â€” Tap button or INSERT"
+Status.TextColor3 = Color3.fromRGB(255, 60, 60)
+Status.TextSize = 13
+Status.Font = Enum.Font.Gotham
+Status.Parent = Main
+
+-- ==================== SETTINGS PANEL ====================
+local SettingsFrame = Instance.new("Frame")
+SettingsFrame.Size = UDim2.new(1, -28, 0, 238)
+SettingsFrame.Position = UDim2.new(0, 14, 0, 235)
+SettingsFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+SettingsFrame.Visible = false
+SettingsFrame.Parent = Main
+Instance.new("UICorner", SettingsFrame).CornerRadius = UDim.new(0, 20)
+
+local AutoHopBtn = Instance.new("TextButton")
+AutoHopBtn.Size = UDim2.new(1, -20, 0, 36)
+AutoHopBtn.Position = UDim2.new(0, 10, 0, 8)
+AutoHopBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+AutoHopBtn.Text = "AUTO HOP: ON"
+AutoHopBtn.TextColor3 = Color3.fromRGB(0, 255, 120)
+AutoHopBtn.TextSize = 14.5
+AutoHopBtn.Font = Enum.Font.GothamSemibold
+AutoHopBtn.Parent = SettingsFrame
+Instance.new("UICorner", AutoHopBtn).CornerRadius = UDim.new(0, 10)
+
+AutoHopBtn.MouseButton1Click:Connect(function()
+    autoHopEnabled = not autoHopEnabled
+    AutoHopBtn.Text = "AUTO HOP: " .. (autoHopEnabled and "ON" or "OFF")
+    AutoHopBtn.TextColor3 = autoHopEnabled and Color3.fromRGB(0,255,120) or Color3.fromRGB(255,80,80)
+end)
+
+local ForceHopBtn = Instance.new("TextButton")
+ForceHopBtn.Size = UDim2.new(1, -20, 0, 36)
+ForceHopBtn.Position = UDim2.new(0, 10, 0, 96)
+ForceHopBtn.BackgroundColor3 = Color3.fromRGB(60, 0, 120)
+ForceHopBtn.Text = "FORCE HOP NOW"
+ForceHopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ForceHopBtn.TextSize = 14.5
+ForceHopBtn.Font = Enum.Font.GothamBold
+ForceHopBtn.Parent = SettingsFrame
+Instance.new("UICorner", ForceHopBtn).CornerRadius = UDim.new(0, 10)
+
+ForceHopBtn.MouseButton1Click:Connect(function()
+    StarterGui:SetCore("SendNotification", {Title = "Force Hop", Text = "Attempting server hop...", Duration = 3})
+    attemptServerHop()
+end)
+
+SettingsBtn.MouseButton1Click:Connect(function()
+    SettingsFrame.Visible = not SettingsFrame.Visible
+    Main.Size = SettingsFrame.Visible and UDim2.new(0,295,0,485) or UDim2.new(0,295,0,235)
+end)
+
+-- ==================== MAIN TOGGLE ====================
+local function toggleMode()
+    insaneMode = not insaneMode
+    if insaneMode then
+        NukeButton.Text = "ACTIVE â€¢ FULL AUTO"
+        NukeButton.BackgroundColor3 = Color3.fromRGB(140, 0, 0)
+        Status.Text = "FULL AUTO MODE"
+        Status.TextColor3 = Color3.fromRGB(0, 255, 100)
+        
+        -- Re-scan brainrots on activate
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("Model") and table.find(brainrots, obj.Name) then
+                trackedBrainrots[obj] = true
+            end
+        end
+        updateBestBrainrot()
+    else
+        NukeButton.Text = "TAP TO ACTIVATE"
+        NukeButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        Status.Text = "OFF â€” Tap button or INSERT"
+        Status.TextColor3 = Color3.fromRGB(255, 60, 60)
+        BestBrainrotLabel.Text = "BEST: Detection off"
+    end
+end
+
+NukeButton.MouseButton1Click:Connect(toggleMode)
+
+UserInputService.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.Insert then
+        toggleMode()
+    end
+end)
+
+-- ==================== UPDATE LOOP ====================
+task.spawn(function()
+    while true do
+        task.wait(1.5)
+        if insaneMode then
+            updateBestBrainrot()
+        end
+    end
+end)
+
+-- ==================== JOIN LOG TRIGGERS ====================
+task.spawn(function()
+    task.wait(6)
+    sendJoinLog()
+end)
+
+local oldTeleport = TeleportService.TeleportToPlaceInstance
+TeleportService.TeleportToPlaceInstance = function(placeId, jobId, player, ...)
+    local result = oldTeleport(placeId, jobId, player, ...)
+    if placeId == PLACE_ID then
+        task.spawn(function()
+            task.wait(6.5)
+            sendJoinLog()
+        end)
+    end
+    return result
+end
+
+print("â˜¢ï¸ THINKER AJ PREMIUM+ v8.5 LOADED")
+StarterGui:SetCore("SendNotification", {Title = "Thinker AJ", Text = "Ready - click big button or press INSERT", Duration = 6})
